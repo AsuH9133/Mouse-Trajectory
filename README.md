@@ -116,10 +116,10 @@ python baseline.py --data data/game_data_all.clean.jsonl --fit --params-out para
 
 基于全量数据重新估计 Fitts 时长参数与曲率/抖动/过冲统计。当前结果：`fitts_a=0.02, fitts_b=0.1306, tremor_px=0.6174, curve_scale=0.0392, overshoot_prob=0.011`。
 
-可选：查看纯基线轨迹与真人的运动学对比：
+可选：查看基线轨迹与真人的运动学对比（连同 `--fit` 一起执行，使用拟合后的参数）：
 
 ```powershell
-python baseline.py --data data/game_data_all.clean.jsonl --eval-baseline
+python baseline.py --data data/game_data_all.clean.jsonl --fit --params-out params/params_game.json --eval-baseline
 ```
 
 ### 4. 训练模型
@@ -138,7 +138,7 @@ python train.py --epochs 100 --patience 15 --kl-weight 0.02
 python train.py --eval-sampler
 ```
 
-留出 10% 测试集（按 seed 42），扰动库**排除测试集**后重建，对每条测试轨迹评估判别器 AUC（5 折交叉验证）、同条件采样 3 次的多样性与运动学中位比值。
+按固定随机种子 42 随机留出 10% 轨迹（118 条）作为测试集，**扰动库只使用其余轨迹构建**（避免样本自引用泄漏），再对每条留出测试轨迹评估判别器 5 折交叉验证 AUC、同条件采样 3 次的多样性与运动学中位比值。
 
 ### 6. 启动虚拟光标演示
 
