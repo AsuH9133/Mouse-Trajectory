@@ -1,0 +1,11 @@
+{
+  "fitts_a": 0.02,
+  "fitts_b": 0.1306,
+  "target_width": 24.0,
+  "curve_scale": 0.0392,
+  "overshoot_prob": 0.011,
+  "overshoot_scale": 0.0235,
+  "submovement_prob": 0.25,
+  "tremor_px": 0.6174,
+  "n_strokes": 1178
+}

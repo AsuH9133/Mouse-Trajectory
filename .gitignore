@@ -1,0 +1,11 @@
+# Python 运行缓存
+__pycache__/
+*.py[cod]
+
+# 原始分批采集文件（可重新采集；合并集 data/game_data_all.* 会入库）
+data/game_data_2*.jsonl
+data/data.jsonl
+
+# 本地临时文件
+*.log
+_check.js
