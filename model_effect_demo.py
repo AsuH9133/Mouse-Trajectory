@@ -127,14 +127,18 @@ button:disabled{opacity:.45;cursor:default}
 <div id="done"><h2 id="doneTitle">演示结束</h2><p id="doneBody"></p></div>
 <div id="tip">点「开始」演示模型轨迹（每轮带真人式随机性）· 「换一条」重采样 · 不会移动你的真实鼠标</div>
 <script>
-const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d',{alpha:false});
+const bg=document.createElement('canvas'),bgx=bg.getContext('2d',{alpha:false});
 const dpr=window.devicePixelRatio||1;
 let W=0,H=0,running=false,playing=false,target=null,nextTarget=null,flash=null;
 let plan=[],planT=[],human=[],actual=[],lastOffX=0,lastOffY=0,lastClient=null;
 let cursor={x:0,y:0},roundStart={x:0,y:0},playStart=0,spawnT=0,pendingTimer=null,clickAnim=null;
 let hits=0,miss=0,times=[],errs=[],round=0;
+let bgDirty=true,rafLoop=0,rafIdle=0,lastFrame=0;
 function resize(){W=innerWidth;H=innerHeight;cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);
-  ctx.setTransform(dpr,0,0,dpr,0,0);if(!lastClient)cursor={x:W*0.22,y:H*0.55};draw()}
+  bg.width=cv.width;bg.height=cv.height;
+  ctx.setTransform(dpr,0,0,dpr,0,0);bgx.setTransform(dpr,0,0,dpr,0,0);
+  bgDirty=true;if(!lastClient)cursor={x:W*0.22,y:H*0.55};draw()}
 function post(url,data){
   return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify(data||{})}).then(r=>r.ok?r:null).catch(()=>null);
@@ -158,6 +162,7 @@ function spawnNext(){
   spawnT=performance.now();
   roundStart={x:cursor.x,y:cursor.y};
   plan=[];planT=[];human=[];actual=[[cursor.x,cursor.y]];
+  bgDirty=true;
   setEl('mErr','--');
   requestPlan();
   draw();
@@ -186,7 +191,9 @@ function requestPlan(){
       }
       actual=[[plan[0][0],plan[0][1]]];
       cursor={x:plan[0][0],y:plan[0][1]};
+      bgDirty=true;
       playStart=performance.now();playing=true;
+      draw();
     }).catch(()=>{});
 }
 function posAt(elapsed){
@@ -242,6 +249,7 @@ function stop(msg){
   document.getElementById('resampleBtn').disabled=true;
   document.getElementById('stopBtn').disabled=true;
   post('/stop');
+  bgDirty=true;draw();
   const avg=times.length?Math.round(times.reduce((a,b)=>a+b,0)/times.length):'--';
   const avgErr=errs.length?Math.round(errs.reduce((a,b)=>a+b,0)/errs.length):'--';
   showDone(msg||'演示结束','命中 <b>'+hits+'</b> / 脱靶 '+miss+
@@ -254,6 +262,7 @@ document.getElementById('startBtn').addEventListener('pointerdown',e=>{
 document.getElementById('startBtn').addEventListener('click',()=>{
   if(running)return;
   running=true;playing=false;hits=0;miss=0;times=[];errs=[];round=0;
+  lastFrame=0;bgDirty=true;scheduleLoop();
   document.getElementById('startBtn').disabled=true;
   document.getElementById('resampleBtn').disabled=false;
   document.getElementById('stopBtn').disabled=false;
@@ -270,37 +279,37 @@ addEventListener('keydown',e=>{if(e.key==='Escape')stop('已停止')});
 cv.addEventListener('pointermove',e=>{
   lastOffX=e.screenX-e.clientX;lastOffY=e.screenY-e.clientY;
   lastClient={x:e.clientX,y:e.clientY};
-  if(!playing)cursor={x:e.clientX,y:e.clientY};
+  if(!playing){cursor={x:e.clientX,y:e.clientY};if(!running)requestDraw()}
 });
-function drawHuman(){
+function drawHuman(g){
   if(!document.getElementById('showHuman').checked||human.length<2)return;
-  ctx.save();
-  ctx.lineJoin='round';ctx.lineCap='round';
-  ctx.beginPath();ctx.moveTo(human[0][0],human[0][1]);
-  for(let i=1;i<human.length;i++)ctx.lineTo(human[i][0],human[i][1]);
-  ctx.strokeStyle='rgba(192,132,252,.85)';ctx.lineWidth=2;ctx.stroke();
-  ctx.fillStyle='rgba(232,121,249,.65)';
+  g.save();
+  g.lineJoin='round';g.lineCap='round';
+  g.beginPath();g.moveTo(human[0][0],human[0][1]);
+  for(let i=1;i<human.length;i++)g.lineTo(human[i][0],human[i][1]);
+  g.strokeStyle='rgba(192,132,252,.85)';g.lineWidth=2;g.stroke();
+  g.fillStyle='rgba(232,121,249,.65)';
   for(let i=5;i<human.length;i+=7){
-    ctx.beginPath();ctx.arc(human[i][0],human[i][1],1.5,0,Math.PI*2);ctx.fill();
+    g.beginPath();g.arc(human[i][0],human[i][1],1.5,0,Math.PI*2);g.fill();
   }
-  ctx.restore();
+  g.restore();
 }
-function drawPlan(){
+function drawPlan(g){
   if(plan.length<2)return;
-  ctx.save();
-  ctx.lineJoin='round';ctx.lineCap='round';
-  ctx.beginPath();ctx.moveTo(plan[0][0],plan[0][1]);
-  for(let i=1;i<plan.length;i++)ctx.lineTo(plan[i][0],plan[i][1]);
-  ctx.strokeStyle='rgba(56,189,248,.85)';ctx.lineWidth=2;ctx.stroke();
-  ctx.fillStyle='rgba(56,189,248,.55)';
+  g.save();
+  g.lineJoin='round';g.lineCap='round';
+  g.beginPath();g.moveTo(plan[0][0],plan[0][1]);
+  for(let i=1;i<plan.length;i++)g.lineTo(plan[i][0],plan[i][1]);
+  g.strokeStyle='rgba(56,189,248,.85)';g.lineWidth=2;g.stroke();
+  g.fillStyle='rgba(56,189,248,.55)';
   for(let i=6;i<plan.length;i+=8){
-    ctx.beginPath();ctx.arc(plan[i][0],plan[i][1],1.7,0,Math.PI*2);ctx.fill();
+    g.beginPath();g.arc(plan[i][0],plan[i][1],1.7,0,Math.PI*2);g.fill();
   }
   const a=plan[0];
-  ctx.strokeStyle='rgba(56,189,248,.7)';ctx.lineWidth=1.5;
-  ctx.beginPath();ctx.moveTo(a[0]-6,a[1]);ctx.lineTo(a[0]+6,a[1]);
-  ctx.moveTo(a[0],a[1]-6);ctx.lineTo(a[0],a[1]+6);ctx.stroke();
-  ctx.restore();
+  g.strokeStyle='rgba(56,189,248,.7)';g.lineWidth=1.5;
+  g.beginPath();g.moveTo(a[0]-6,a[1]);g.lineTo(a[0]+6,a[1]);
+  g.moveTo(a[0],a[1]-6);g.lineTo(a[0],a[1]+6);g.stroke();
+  g.restore();
 }
 function drawActual(){
   if(actual.length<2)return;
@@ -327,32 +336,37 @@ function drawCursor(){
   ctx.moveTo(0,0);ctx.lineTo(0,19);ctx.lineTo(4.6,15.2);
   ctx.lineTo(7.9,21.6);ctx.lineTo(10.7,20.3);ctx.lineTo(7.4,14.0);
   ctx.lineTo(13.2,13.6);ctx.closePath();
-  ctx.shadowColor='rgba(0,0,0,.55)';ctx.shadowBlur=4;ctx.shadowOffsetY=1;
   ctx.fillStyle='#f8fafc';ctx.fill();
-  ctx.shadowColor='transparent';ctx.lineWidth=1.5;ctx.strokeStyle='#0f172a';ctx.stroke();
+  ctx.lineJoin='round';ctx.lineWidth=1.6;ctx.strokeStyle='#0f172a';ctx.stroke();
   ctx.restore();
 }
+function renderBg(){
+  bgx.fillStyle='#11151c';bgx.fillRect(0,0,W,H);
+  if(nextTarget&&running){
+    const na=0.25;
+    bgx.save();
+    bgx.setLineDash([4,8]);bgx.lineDashOffset=0;
+    bgx.beginPath();bgx.arc(nextTarget.x,nextTarget.y,nextTarget.r,0,Math.PI*2);
+    bgx.strokeStyle='rgba(245,158,11,'+na+')';bgx.lineWidth=2;bgx.stroke();
+    bgx.setLineDash([]);
+    bgx.beginPath();bgx.arc(nextTarget.x,nextTarget.y,3,0,Math.PI*2);
+    bgx.fillStyle='rgba(245,158,11,'+na+')';bgx.fill();
+    bgx.font='11px system-ui,sans-serif';bgx.fillStyle='rgba(245,158,11,'+na+')';
+    bgx.textAlign='center';bgx.fillText('下一靶',nextTarget.x,nextTarget.y-nextTarget.r-8);
+    bgx.restore();
+  }
+  drawHuman(bgx);drawPlan(bgx);
+  bgDirty=false;
+}
 function draw(){
-  ctx.fillStyle='#11151c';ctx.fillRect(0,0,W,H);
+  if(bgDirty)renderBg();
+  ctx.drawImage(bg,0,0,W,H);
   if(flash&&performance.now()-flash.t<220){
     const a=1-(performance.now()-flash.t)/220;
     ctx.beginPath();ctx.arc(flash.x,flash.y,flash.r+12*(1-a),0,Math.PI*2);
     ctx.strokeStyle='rgba(63,185,80,'+a+')';ctx.lineWidth=3;ctx.stroke();
   }
-  if(nextTarget&&running){
-    const na=0.25;
-    ctx.save();
-    ctx.setLineDash([4,8]);ctx.lineDashOffset=0;
-    ctx.beginPath();ctx.arc(nextTarget.x,nextTarget.y,nextTarget.r,0,Math.PI*2);
-    ctx.strokeStyle='rgba(245,158,11,'+na+')';ctx.lineWidth=2;ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.beginPath();ctx.arc(nextTarget.x,nextTarget.y,3,0,Math.PI*2);
-    ctx.fillStyle='rgba(245,158,11,'+na+')';ctx.fill();
-    ctx.font='11px system-ui,sans-serif';ctx.fillStyle='rgba(245,158,11,'+na+')';
-    ctx.textAlign='center';ctx.fillText('下一靶',nextTarget.x,nextTarget.y-nextTarget.r-8);
-    ctx.restore();
-  }
-  drawHuman();drawPlan();drawActual();
+  drawActual();
   if(target&&running){
     ctx.save();
     ctx.translate(target.x,target.y);ctx.rotate(performance.now()/650);
@@ -373,9 +387,20 @@ function draw(){
   }
   drawCursor();
 }
-function loop(){advance();draw();requestAnimationFrame(loop)}
+function scheduleLoop(){if(!rafLoop)rafLoop=requestAnimationFrame(tick)}
+function tick(ts){
+  rafLoop=0;
+  if(!running)return;                       // 未开始时完全停止渲染循环
+  if(lastFrame&&ts-lastFrame<15.5){scheduleLoop();return}  // 高刷屏节流到约 60fps
+  lastFrame=ts;advance();draw();scheduleLoop();
+}
+function requestDraw(){
+  if(running||rafIdle)return;
+  rafIdle=requestAnimationFrame(()=>{rafIdle=0;draw()});
+}
+document.getElementById('showHuman').addEventListener('change',()=>{bgDirty=true;draw()});
 addEventListener('resize',resize);
-resize();updateHud();loop();
+resize();updateHud();draw();
 </script></body></html>"""
 
 
@@ -647,6 +672,10 @@ def main():
     parser.add_argument("--port", type=int, default=8766, help="本地服务端口")
     parser.add_argument("--no-browser", action="store_true", help="不自动打开浏览器")
     args = parser.parse_args()
+
+    # 小模型单样本推理：限制 PyTorch 线程数。默认多线程（如 14 线程）会让每次 /plan 唤醒全部核心，
+    # 实测 CPU 总时间约 73ms/次；单线程反而延迟更低（2.9ms vs 5.2ms）且 CPU 时间降到约 6ms/次。
+    t.torch.set_num_threads(1)
 
     if sys.platform != "win32":
         raise SystemExit("该演示通过 Win32 GetSystemMetrics 读取虚拟桌面尺寸，仅支持 Windows。")
